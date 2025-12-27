@@ -3,7 +3,7 @@ import os
 
 # 1. Initialize the Client with your API Key
 # It is best practice to use environment variables for security
-api_key = os.environ.get("AIzaSyAZeQkjmxU6o8XT9U5cmuimPR-h6VnQBLU", "asdfghjkl")
+api_key = os.environ.get("key", "asdfghjkl")
 client = genai.Client(api_key=api_key)
 
 def get_citizen_advice(user_query: str):
