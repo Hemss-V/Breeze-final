@@ -1,48 +1,86 @@
 import React, { useEffect, useState } from 'react';
-import { MapContainer, TileLayer } from 'react-leaflet';
+import { MapContainer, TileLayer, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css'; // MUST IMPORT THIS
+import 'leaflet.heat'; 
 import axios from 'axios';
-import CustomHeatmapLayer from './HeatmapLayer'; // Import our fix
-import 'leaflet/dist/leaflet.css';
+import { Search, Loader2 } from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+
+function HeatmapLayer({ points }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!map || !points || points.length === 0) return;
+    const heatLayer = L.heatLayer(points, {
+      radius: 40, blur: 25, max: 1.0,
+      gradient: { 0.4: 'blue', 0.6: 'lime', 0.8: 'yellow', 1.0: 'red' }
+    }).addTo(map);
+    return () => map.removeLayer(heatLayer);
+  }, [map, points]);
+  return null;
+}
 
 export default function HeatmapView() {
-  const [points, setPoints] = useState([]);
-  const center = [13.0827, 80.2707]; // Chennai
+  const [data, setData] = useState({ aqi: 0, trend: [], points: [] });
+  const [search, setSearch] = useState({ location: "Chennai", time: "12:00" });
+  const [center, setCenter] = useState([13.0827, 80.2707]);
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const fetchHeatmap = async () => {
-      try {
-        const res = await axios.get(`http://localhost:8000/heatmap-data?lat=${center[0]}&lon=${center[1]}`);
-        setPoints(res.data.heatmap_points);
-      } catch (err) {
-        console.error("Heatmap fetch failed", err);
-      }
-    };
-    fetchHeatmap();
-  }, []);
+  const fetchDetails = async (lat, lon) => {
+    setLoading(true);
+    try {
+      const [detailRes, mapRes] = await Promise.all([
+        axios.get(`http://localhost:8000/heatmap-detail?lat=${lat}&lon=${lon}&travel_time=${search.time}`),
+        axios.get(`http://localhost:8000/heatmap-data?lat=${lat}&lon=${lon}`)
+      ]);
+      setData({ ...detailRes.data, points: mapRes.data.heatmap_points });
+    } catch (e) { console.error(e); }
+    setLoading(false);
+  };
+
+  const handleSearch = async (e) => {
+    e.preventDefault();
+    const geo = await axios.get(`https://nominatim.openstreetmap.org/search?format=json&q=${search.location}`, {
+      headers: { 'User-Agent': 'BreeZe-App/1.0' }
+    });
+    if (geo.data[0]) {
+      const pos = [parseFloat(geo.data[0].lat), parseFloat(geo.data[0].lon)];
+      setCenter(pos);
+      fetchDetails(pos[0], pos[1]);
+    }
+  };
 
   return (
-    <div className="bg-white p-6 rounded-3xl shadow-sm border border-gray-100 animate-in fade-in duration-700">
-      <div className="mb-6">
-        <h2 className="text-2xl font-black text-gray-800">ML <span className="text-orange-500">Pollution Heatmap</span></h2>
-        <p className="text-sm text-gray-500 font-medium">Predicting AQI density across Chennai city limits.</p>
-      </div>
+    <div className="space-y-6">
+      <form onSubmit={handleSearch} className="flex gap-4 bg-white p-6 rounded-[2rem] shadow-sm">
+        <input className="flex-1 p-3 bg-gray-50 rounded-2xl outline-none" placeholder="Enter Location" 
+               onChange={e => setSearch({...search, location: e.target.value})} />
+        <input type="time" className="p-3 bg-gray-50 rounded-2xl outline-none" 
+               onChange={e => setSearch({...search, time: e.target.value})} />
+        <button className="bg-green-600 text-white px-8 rounded-2xl font-black">Analyze</button>
+      </form>
 
-      <div className="h-[500px] w-full rounded-2xl overflow-hidden shadow-inner border-4 border-white">
-        <MapContainer center={center} zoom={12} className="h-full w-full">
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          
-          {/* Use our custom stable layer */}
-          {points.length > 0 && <CustomHeatmapLayer points={points} />}
-        </MapContainer>
-      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* FIX: Height must be explicitly set on this container */}
+        <div className="h-[450px] rounded-[2.5rem] overflow-hidden shadow-2xl border-8 border-white relative">
+          {loading && <div className="absolute inset-0 z-[1000] bg-white/60 flex items-center justify-center"><Loader2 className="animate-spin" /></div>}
+          <MapContainer center={center} zoom={11} style={{ height: '100%', width: '100%' }}>
+            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <HeatmapLayer points={data.points} />
+          </MapContainer>
+        </div>
 
-      <div className="mt-6 flex justify-between items-center bg-gray-50 p-4 rounded-2xl border border-gray-100">
-          <div className="flex gap-4">
-              <span className="text-[10px] font-bold text-blue-600 uppercase">● Fresh</span>
-              <span className="text-[10px] font-bold text-yellow-600 uppercase">● Moderate</span>
-              <span className="text-[10px] font-bold text-red-600 uppercase">● Hazardous</span>
-          </div>
-          <p className="text-[10px] text-gray-400 font-black tracking-widest uppercase">Engine: BreeZe ML v1.4</p>
+        <div className="bg-white p-8 rounded-[2.5rem] shadow-lg border border-gray-100 h-[450px]">
+          <h3 className="text-xl font-black mb-6">24-Hour AQI Trend</h3>
+          <ResponsiveContainer width="100%" height="80%">
+            <LineChart data={data.trend}>
+              <XAxis dataKey="time" hide />
+              <YAxis />
+              <Tooltip />
+              <Line type="monotone" dataKey="aqi" stroke="#10b981" strokeWidth={4} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
       </div>
     </div>
   );
