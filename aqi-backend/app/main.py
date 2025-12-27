@@ -25,7 +25,7 @@ app.add_middleware(
 )
 
 # --- GEMINI CONFIGURATION ---
-API_KEY = "AIzaSyB7o00QtNhnl3_gdpNi8j7Jis-cGvGxeSI"
+API_KEY = "api key"
 client = genai.Client(api_key=API_KEY)
 
 # --- DATA SCHEMAS ---
